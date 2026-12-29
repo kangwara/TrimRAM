@@ -7,7 +7,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
+use windows::core::PCWSTR;
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
+use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
@@ -143,6 +145,50 @@ pub fn query_system_memory() -> Option<SystemMemoryInfo> {
             total_bytes: status.ullTotalPhys,
             avail_bytes: status.ullAvailPhys,
             load_percent: status.dwMemoryLoad,
+        })
+    } else {
+        None
+    }
+}
+
+/// Free/total space information for the Windows system drive (e.g. `C:`).
+#[derive(Debug, Clone)]
+pub struct DiskSpaceInfo {
+    pub drive_label: String,
+    pub free_bytes: u64,
+    pub total_bytes: u64,
+}
+
+/// Queries free and total bytes of the Windows system drive via `GetDiskFreeSpaceExW`.
+/// Returns `None` safely without panicking if the query fails.
+pub fn query_system_drive_space() -> Option<DiskSpaceInfo> {
+    let drive = std::env::var("SystemDrive")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| "C:".to_owned());
+    let drive_label = drive.trim().trim_end_matches('\\').to_owned();
+    let root_path = format!("{drive_label}\\");
+    let mut wide: Vec<u16> = root_path.encode_utf16().collect();
+    wide.push(0);
+
+    let mut free_avail: u64 = 0;
+    let mut total_bytes: u64 = 0;
+    let mut total_free: u64 = 0;
+    let ok = unsafe {
+        GetDiskFreeSpaceExW(
+            PCWSTR(wide.as_ptr()),
+            Some(&mut free_avail),
+            Some(&mut total_bytes),
+            Some(&mut total_free),
+        )
+    }
+    .is_ok();
+
+    if ok && total_bytes > 0 {
+        Some(DiskSpaceInfo {
+            drive_label,
+            free_bytes: free_avail,
+            total_bytes,
         })
     } else {
         None

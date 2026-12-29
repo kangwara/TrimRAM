@@ -5,11 +5,15 @@ use crate::autostart;
 use crate::config::{Config, ProcessPriority};
 use crate::exe_info::{self, ExeMetadata};
 use crate::i18n::{self, Strings};
-use crate::memory::{self, MemoryStatus, MemoryWorker, RunningApp, TrimTrigger};
+use crate::icons::{IconCache, UiIcon};
+use crate::memory::{
+    self, DiskSpaceInfo, MemoryStatus, MemoryWorker, RunningApp, SystemMemoryInfo, TrimTrigger,
+};
 use crate::single_instance::SingleInstanceGuard;
 use crate::theme::{self, Palette, RADIUS_CONTROL, RADIUS_PANEL, ThemeMode};
 use crate::toast::{ToastAction, ToastManager};
 use crate::tray::{TrayAction, TrayManager};
+use crate::update::{self, UpdateStatus};
 use eframe::egui::{
     self, Align, Align2, Button, Color32, ColorImage, CornerRadius, CursorIcon, FontId, Frame, Id,
     Key, Label, Layout, Margin, Modifiers, Response, RichText, Sense, Shape, Stroke, StrokeKind,
@@ -23,8 +27,6 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
-/// Project links used by the Help menu. Point these at the real repository.
-const PROJECT_URL: &str = "https://github.com/kangwara/TrimRAM";
 const INTERVAL_OPTIONS: [u64; 22] = [
     500, 1000, 2000, 3000, 4000, 5000, 6000, 7000, 8000, 9000, 10000, 15000, 30000, 45000, 60000,
     300000, 600000, 900000, 1800000, 2700000, 3600000, 7200000,
@@ -39,18 +41,31 @@ const ROW_HEIGHT: f32 = 30.0;
 const STAT_HEIGHT: f32 = 46.0;
 const CARD_PADDING_X: i8 = 12;
 
-const LANGUAGES: &[(&str, &str)] = &[
-    ("English", "en"),
-    ("Bahasa Indonesia", "id"),
-    ("Deutsch (German)", "de"),
-    ("Español (Spanish)", "es"),
-    ("Français (French)", "fr"),
-    ("日本語 (Japanese)", "ja"),
-    ("한국어 (Korean)", "ko"),
-    ("Português (Brazil)", "pt-BR"),
-    ("简体中文 (Simplified Chinese)", "zh-CN"),
-    ("正體中文 (Traditional Chinese)", "zh-TW"),
+/// (native_label, latin_fallback_label, bcp47_code)
+const LANGUAGES: &[(&str, &str, &str)] = &[
+    ("English", "English", "en"),
+    ("Bahasa Indonesia", "Bahasa Indonesia", "id"),
+    ("Deutsch (German)", "Deutsch (German)", "de"),
+    ("Español (Spanish)", "Español (Spanish)", "es"),
+    ("Français (French)", "Français (French)", "fr"),
+    ("日本語 (Japanese)", "Japanese", "ja"),
+    ("한국어 (Korean)", "Korean", "ko"),
+    ("Português (Brazil)", "Português (Brazil)", "pt-BR"),
+    ("简体中文 (Simplified Chinese)", "Simplified Chinese", "zh-CN"),
+    ("正體中文 (Traditional Chinese)", "Traditional Chinese", "zh-TW"),
 ];
+
+fn language_display_name<'a>(
+    native: &'a str,
+    latin: &'a str,
+    code: &str,
+    loaded_cjk_group: Option<&'static str>,
+) -> &'a str {
+    match theme::cjk_group(code) {
+        Some(group) if loaded_cjk_group != Some(group) => latin,
+        _ => native,
+    }
+}
 
 // ---------------------------------------------------------------------------
 // UI preferences (stored under the "ui" key of trimram.json, next to the exe)
@@ -256,6 +271,7 @@ enum Dialog {
     QuickPick,
     ActivityLog,
     ProcessBreakdown,
+    UpdateCheck,
     About,
 }
 
@@ -263,6 +279,14 @@ enum Dialog {
 enum QuickPickTab {
     InstalledBrowsers,
     RunningApps,
+}
+
+struct AboutState {
+    ram: Option<SystemMemoryInfo>,
+    disk: Option<DiskSpaceInfo>,
+    lifetime_freed_bytes: u64,
+    lifetime_trim_count: u64,
+    copied_until: Option<Instant>,
 }
 
 struct QuickPickBrowser {
@@ -326,6 +350,15 @@ impl PrefsTab {
             Self::Performance => t.tab_performance,
             Self::Processes => t.tab_processes,
             Self::Language => t.tab_language,
+        }
+    }
+
+    const fn icon(self) -> UiIcon {
+        match self {
+            Self::General => UiIcon::Sliders,
+            Self::Performance => UiIcon::Gauge,
+            Self::Processes => UiIcon::Layers,
+            Self::Language => UiIcon::Globe,
         }
     }
 }
@@ -448,6 +481,7 @@ pub struct TrimRamApp {
     loaded_cjk_group: Option<&'static str>,
     tray: Option<TrayManager>,
     toast: ToastManager,
+    icons: IconCache,
     cached_exe: Option<CachedExeInfo>,
 
     /// Last configuration written to trimram.json (what the backend runs with).
@@ -468,6 +502,8 @@ pub struct TrimRamApp {
     dialog: Option<Dialog>,
     prefs_draft: Option<PreferencesDraft>,
     quick_pick: Option<QuickPickState>,
+    about_state: Option<AboutState>,
+    update_state: Arc<Mutex<UpdateStatus>>,
     notice: Option<Notice>,
 }
 
@@ -528,6 +564,7 @@ impl TrimRamApp {
             memory::trim_self_working_set();
         }
 
+        let icons = IconCache::load(ctx);
         let initial_lifetime_count = config.lifetime_trim_count;
         Self {
             single_instance,
@@ -537,6 +574,7 @@ impl TrimRamApp {
             loaded_cjk_group,
             tray,
             toast: ToastManager::default(),
+            icons,
             cached_exe: None,
             saved_config: config.clone(),
             config,
@@ -553,6 +591,8 @@ impl TrimRamApp {
             dialog: None,
             prefs_draft: None,
             quick_pick: None,
+            about_state: None,
+            update_state: Arc::new(Mutex::new(UpdateStatus::Checking)),
             notice,
         }
     }
@@ -977,30 +1017,44 @@ impl TrimRamApp {
 
     // -- Menu bar ------------------------------------------------------------
 
-    fn menu_bar(&mut self, ui: &mut Ui, ctx: &egui::Context, t: &Strings) {
+    fn menu_bar(&mut self, ui: &mut Ui, ctx: &egui::Context, p: &Palette, t: &Strings) {
+        let icon_tint = p.text_secondary;
         egui::MenuBar::new().ui(ui, |ui| {
             ui.menu_button(t.menu_file, |ui| {
-                ui.set_min_width(190.0);
-                if ui.button(t.menu_preferences).clicked() {
+                ui.set_min_width(205.0);
+                if ui
+                    .add(self.icons.button(UiIcon::Settings, t.menu_preferences, 14.0, icon_tint))
+                    .clicked()
+                {
                     self.open_preferences();
                     ui.close();
                 }
-                if ui.button(t.menu_activity_log).clicked() {
+                if ui
+                    .add(self.icons.button(UiIcon::History, t.menu_activity_log, 14.0, icon_tint))
+                    .clicked()
+                {
                     self.dialog = Some(Dialog::ActivityLog);
                     ui.close();
                 }
-                let pause_label = if self.is_running {
-                    t.menu_pause
+                let (pause_icon, pause_label) = if self.is_running {
+                    (UiIcon::Pause, t.menu_pause)
                 } else {
-                    t.menu_resume
+                    (UiIcon::Play, t.menu_resume)
                 };
-                if ui.button(pause_label).clicked() {
+                if ui
+                    .add(self.icons.button(pause_icon, pause_label, 14.0, icon_tint))
+                    .clicked()
+                {
                     self.toggle_running();
                     ui.close();
                 }
                 ui.separator();
                 if ui
-                    .add(Button::new(t.menu_exit).shortcut_text("Shift+Alt+F4"))
+                    .add(
+                        self.icons
+                            .button(UiIcon::LogOut, t.menu_exit, 14.0, icon_tint)
+                            .shortcut_text("Shift+Alt+F4"),
+                    )
                     .clicked()
                 {
                     ui.close();
@@ -1008,23 +1062,36 @@ impl TrimRamApp {
                 }
             });
             ui.menu_button(t.menu_help, |ui| {
-                ui.set_min_width(190.0);
-                if ui.button(t.menu_check_updates).clicked() {
-                    ctx.open_url(egui::OpenUrl::new_tab(format!("{PROJECT_URL}/releases")));
+                ui.set_min_width(205.0);
+                if ui
+                    .add(self.icons.button(UiIcon::RotateCw, t.menu_check_updates, 14.0, icon_tint))
+                    .clicked()
+                {
+                    self.start_update_check(ctx);
+                    self.dialog = Some(Dialog::UpdateCheck);
                     ui.close();
                 }
                 ui.separator();
-                if ui.button(t.menu_documentation).clicked() {
-                    ctx.open_url(egui::OpenUrl::new_tab(format!("{PROJECT_URL}#readme")));
+                if ui
+                    .add(self.icons.button(UiIcon::BookOpen, t.menu_documentation, 14.0, icon_tint))
+                    .clicked()
+                {
+                    update::open_url_safe(update::DOCS_URL);
                     ui.close();
                 }
-                if ui.button(t.menu_report_issue).clicked() {
-                    ctx.open_url(egui::OpenUrl::new_tab(format!("{PROJECT_URL}/issues/new")));
+                if ui
+                    .add(self.icons.button(UiIcon::Bug, t.menu_report_issue, 14.0, icon_tint))
+                    .clicked()
+                {
+                    update::open_url_safe(update::ISSUES_URL);
                     ui.close();
                 }
                 ui.separator();
-                if ui.button(t.menu_about).clicked() {
-                    self.dialog = Some(Dialog::About);
+                if ui
+                    .add(self.icons.button(UiIcon::Info, t.menu_about, 14.0, icon_tint))
+                    .clicked()
+                {
+                    self.open_about();
                     ui.close();
                 }
             });
@@ -1048,7 +1115,7 @@ impl TrimRamApp {
             .layout_no_wrap(t.btn_trim_now.to_owned(), FontId::proportional(13.0), p.text)
             .size()
             .x
-            + 26.0;
+            + 44.0;
         let status_lbl = if !self.is_running {
             t.status_paused
         } else if fullscreen_paused {
@@ -1115,7 +1182,11 @@ impl TrimRamApp {
 
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui
-                    .add(Button::new(t.btn_trim_now).min_size(vec2(0.0, 28.0)))
+                    .add(
+                        self.icons
+                            .button(UiIcon::Zap, t.btn_trim_now, 14.0, p.text_secondary)
+                            .min_size(vec2(0.0, 28.0)),
+                    )
                     .on_hover_text(t.tip_trim_now)
                     .clicked()
                 {
@@ -1300,8 +1371,8 @@ impl TrimRamApp {
                 .layout_no_wrap(t.btn_browse.to_owned(), FontId::proportional(13.0), p.text)
                 .size()
                 .x
-                + 26.0)
-                .max(84.0);
+                + 44.0)
+                .max(96.0);
             // Reserve space for Browse button + Quick-Pick chevron button (28px + 4px gap)
             let text_width = (ui.available_width() - browse_w - 48.0).max(80.0);
             ui.allocate_ui_with_layout(vec2(text_width, row_h), Layout::top_down(Align::Min), |ui| {
@@ -1401,7 +1472,11 @@ impl TrimRamApp {
                     self.open_quick_pick(&ctx);
                 }
                 if ui
-                    .add(Button::new(t.btn_browse).min_size(vec2(84.0, 28.0)))
+                    .add(
+                        self.icons
+                            .button(UiIcon::FolderOpen, t.btn_browse, 14.0, p.text_secondary)
+                            .min_size(vec2(96.0, 28.0)),
+                    )
                     .clicked()
                 {
                     self.browse_target();
@@ -2036,6 +2111,7 @@ impl TrimRamApp {
             Dialog::QuickPick => "dialog_quick_pick",
             Dialog::ActivityLog => "dialog_activity_log",
             Dialog::ProcessBreakdown => "dialog_process_breakdown",
+            Dialog::UpdateCheck => "dialog_update_check",
             Dialog::About => "dialog_about",
             Dialog::Preferences => unreachable!(),
         };
@@ -2058,12 +2134,14 @@ impl TrimRamApp {
                     Dialog::ProcessBreakdown => {
                         self.process_breakdown_dialog(ui, p, t, ctx, viewport_w)
                     }
+                    Dialog::UpdateCheck => self.update_check_dialog(ui, p, t, ctx),
                     Dialog::About => self.about_dialog(ui, p, t, ctx),
                     Dialog::Preferences => unreachable!(),
                 };
             });
         if close || response.should_close() {
             self.quick_pick = None;
+            self.about_state = None;
             self.dialog = None;
         }
     }
@@ -2896,7 +2974,10 @@ impl TrimRamApp {
             sb_ui.add_space(10.0);
 
             for tab in PrefsTab::ALL {
-                if sidebar_nav_item(&mut sb_ui, p, tab.label(t), draft.tab == tab).clicked() {
+                let icon_id = self.icons.texture_id(tab.icon());
+                if sidebar_nav_item(&mut sb_ui, p, icon_id, tab.label(t), draft.tab == tab)
+                    .clicked()
+                {
                     draft.tab = tab;
                 }
             }
@@ -2921,7 +3002,8 @@ impl TrimRamApp {
                     ui.set_max_width(ui.available_width());
                     match draft.tab {
                         PrefsTab::General => {
-                            body_action = prefs_tab_general(ui, p, t, ctx, draft, tray_available);
+                            body_action =
+                                prefs_tab_general(ui, p, t, ctx, &self.icons, draft, tray_available);
                         }
                         PrefsTab::Performance => {
                             prefs_tab_performance(ui, p, t, draft);
@@ -2930,7 +3012,7 @@ impl TrimRamApp {
                             prefs_tab_processes(ui, p, t, draft);
                         }
                         PrefsTab::Language => {
-                            prefs_tab_language(ui, p, t, draft);
+                            prefs_tab_language(ui, p, t, self.loaded_cjk_group, draft);
                         }
                     }
                 });
@@ -2975,35 +3057,436 @@ impl TrimRamApp {
         action
     }
 
-    fn about_dialog(&mut self, ui: &mut Ui, p: &Palette, t: &Strings, ctx: &egui::Context) -> bool {
-        ui.set_width(340.0);
-        ui.horizontal(|ui| {
-            let (rect, _) = ui.allocate_exact_size(vec2(40.0, 40.0), Sense::hover());
-            theme::paint_logo(ui, rect);
-            ui.add_space(4.0);
-            ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing.y = 0.0;
-                ui.label(RichText::new("TrimRAM").font(theme::semibold(17.0)).color(p.text));
-                ui.label(
-                    RichText::new(format!("{} {APP_VERSION}", t.about_version_prefix))
-                        .size(12.0)
-                        .color(p.text_secondary),
-                );
-            });
+    fn start_update_check(&self, ctx: &egui::Context) {
+        let repaint_ctx = ctx.clone();
+        update::spawn_update_check(APP_VERSION, Arc::clone(&self.update_state), move || {
+            repaint_ctx.request_repaint();
         });
-        ui.add_space(14.0);
-        ui.label(RichText::new(t.about_desc).size(12.5).color(p.text));
-        ui.add_space(6.0);
-        ui.label(RichText::new(t.about_footer).size(12.0).color(p.text_secondary));
-        ui.add_space(20.0);
+    }
 
+    fn update_check_dialog(
+        &mut self,
+        ui: &mut Ui,
+        p: &Palette,
+        t: &Strings,
+        ctx: &egui::Context,
+    ) -> bool {
+        ui.set_width(360.0);
+        ui.label(
+            RichText::new(t.update_title)
+                .font(theme::semibold(15.0))
+                .color(p.text),
+        );
+        ui.add_space(10.0);
+
+        let status = self
+            .update_state
+            .lock()
+            .map(|g| g.clone())
+            .unwrap_or(UpdateStatus::Failed);
+
+        match &status {
+            UpdateStatus::Checking => {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.add_space(4.0);
+                    ui.add(
+                        Label::new(RichText::new(t.update_checking).size(12.5).color(p.text))
+                            .wrap(),
+                    );
+                });
+            }
+            UpdateStatus::UpToDate { current, latest } => {
+                ui.add(
+                    Label::new(
+                        RichText::new(t.update_up_to_date)
+                            .font(theme::semibold(13.0))
+                            .color(p.metric_current),
+                    )
+                    .wrap(),
+                );
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(format!("{}:", t.update_current_version))
+                            .size(12.0)
+                            .color(p.text_secondary),
+                    );
+                    ui.label(
+                        RichText::new(format!("v{current}"))
+                            .font(FontId::monospace(12.0))
+                            .color(p.text),
+                    );
+                });
+                if latest != current {
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new(format!("{}:", t.update_latest_version))
+                                .size(12.0)
+                                .color(p.text_secondary),
+                        );
+                        ui.label(
+                            RichText::new(format!("v{latest}"))
+                                .font(FontId::monospace(12.0))
+                                .color(p.text_secondary),
+                        );
+                    });
+                }
+            }
+            UpdateStatus::UpdateAvailable {
+                current, latest, ..
+            } => {
+                ui.add(
+                    Label::new(
+                        RichText::new(t.update_available)
+                            .font(theme::semibold(13.0))
+                            .color(p.accent),
+                    )
+                    .wrap(),
+                );
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(format!("{}:", t.update_current_version))
+                            .size(12.0)
+                            .color(p.text_secondary),
+                    );
+                    ui.label(
+                        RichText::new(format!("v{current}"))
+                            .font(FontId::monospace(12.0))
+                            .color(p.text),
+                    );
+                });
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(format!("{}:", t.update_latest_version))
+                            .size(12.0)
+                            .color(p.text_secondary),
+                    );
+                    ui.label(
+                        RichText::new(format!("v{latest}"))
+                            .font(FontId::monospace(12.0))
+                            .color(p.metric_current),
+                    );
+                });
+            }
+            UpdateStatus::NoReleasesYet => {
+                ui.add(
+                    Label::new(
+                        RichText::new(t.update_no_releases)
+                            .size(12.5)
+                            .color(p.text),
+                    )
+                    .wrap(),
+                );
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(format!("{}:", t.update_current_version))
+                            .size(12.0)
+                            .color(p.text_secondary),
+                    );
+                    ui.label(
+                        RichText::new(format!("v{APP_VERSION}"))
+                            .font(FontId::monospace(12.0))
+                            .color(p.text),
+                    );
+                });
+            }
+            UpdateStatus::Failed => {
+                ui.add(
+                    Label::new(RichText::new(t.update_failed).size(12.5).color(p.warning)).wrap(),
+                );
+            }
+        }
+
+        ui.add_space(18.0);
         let mut done = false;
         ui.horizontal(|ui| {
-            if ui
-                .add(Button::new(t.about_project_page).min_size(vec2(0.0, 28.0)))
+            match &status {
+                UpdateStatus::UpdateAvailable { release_url, .. } => {
+                    if primary_button(ui, p, t.update_open_release, true).clicked() {
+                        update::open_url_safe(release_url);
+                    }
+                }
+                UpdateStatus::NoReleasesYet | UpdateStatus::Failed => {
+                    if ui
+                        .add(Button::new(t.update_retry).min_size(vec2(0.0, 28.0)))
+                        .clicked()
+                    {
+                        self.start_update_check(ctx);
+                    }
+                }
+                _ => {}
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let close_clicked = if matches!(status, UpdateStatus::UpdateAvailable { .. }) {
+                    ui.add(Button::new(t.btn_close).min_size(vec2(76.0, 28.0)))
+                        .clicked()
+                } else {
+                    primary_button(ui, p, t.btn_close, true).clicked()
+                };
+                if close_clicked {
+                    done = true;
+                }
+            });
+        });
+        done
+    }
+
+    fn open_about(&mut self) {
+        let status = self.worker.status();
+        self.about_state = Some(AboutState {
+            ram: memory::query_system_memory(),
+            disk: memory::query_system_drive_space(),
+            lifetime_freed_bytes: status.lifetime_freed_bytes,
+            lifetime_trim_count: status.lifetime_trim_count,
+            copied_until: None,
+        });
+        self.dialog = Some(Dialog::About);
+    }
+
+    fn about_dialog(&mut self, ui: &mut Ui, p: &Palette, t: &Strings, ctx: &egui::Context) -> bool {
+        let dialog_w = 430.0;
+        ui.set_width(dialog_w);
+
+        let arch_label = match std::env::consts::ARCH {
+            "x86_64" => "x64",
+            "aarch64" => "ARM64",
+            "x86" => "x86",
+            other => other,
+        };
+
+        // 1. Identity Header Card with thin terracotta left accent bar
+        let header_resp = Frame::NONE
+            .fill(p.surface_alt)
+            .stroke(Stroke::new(1.0, p.border))
+            .corner_radius(CornerRadius::same(RADIUS_PANEL))
+            .inner_margin(Margin {
+                left: 15,
+                right: 14,
+                top: 12,
+                bottom: 12,
+            })
+            .show(ui, |ui| {
+                ui.set_width(dialog_w - 29.0);
+                ui.horizontal(|ui| {
+                    let (logo_rect, _) = ui.allocate_exact_size(vec2(44.0, 44.0), Sense::hover());
+                    theme::paint_logo(ui, logo_rect);
+                    ui.add_space(6.0);
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 2.0;
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 6.0;
+                            ui.label(
+                                RichText::new("TrimRAM")
+                                    .font(theme::semibold(17.0))
+                                    .color(p.text),
+                            );
+                            about_pill(ui, p, &format!("v{APP_VERSION}"), true);
+                            about_pill(ui, p, arch_label, false);
+                        });
+                        ui.label(
+                            RichText::new("Built with Rust  ·  Native Win32  ·  egui")
+                                .size(11.5)
+                                .color(p.text_secondary),
+                        );
+                        ui.label(
+                            RichText::new("© 2026 kangwara  ·  MIT License")
+                                .size(11.5)
+                                .color(p.text_secondary),
+                        );
+                    });
+                });
+            });
+        // Paint 3px terracotta vertical accent bar along the left edge of the identity card
+        let hr = header_resp.response.rect;
+        let accent_bar = egui::Rect::from_min_max(
+            pos2(hr.left(), hr.top() + 1.0),
+            pos2(hr.left() + 3.0, hr.bottom() - 1.0),
+        );
+        ui.painter()
+            .rect_filled(accent_bar, CornerRadius::same(2), p.accent);
+
+        ui.add_space(10.0);
+
+        // 2. Quick Links (2x2 clean grid)
+        let tile_gap = 8.0;
+        let tile_w = (dialog_w - tile_gap) * 0.5;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = tile_gap;
+            if about_link_tile(ui, p, tile_w, t.about_repository, "github.com/kangwara/TrimRAM")
                 .clicked()
             {
-                ctx.open_url(egui::OpenUrl::new_tab(PROJECT_URL));
+                update::open_url_safe(update::REPO_URL);
+            }
+            if about_link_tile(ui, p, tile_w, t.about_releases, t.about_check_releases).clicked() {
+                update::open_url_safe(update::RELEASES_URL);
+            }
+        });
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = tile_gap;
+            if about_link_tile(
+                ui,
+                p,
+                tile_w,
+                t.about_report_issue,
+                "github.com/kangwara/TrimRAM/issues",
+            )
+            .clicked()
+            {
+                update::open_url_safe(update::ISSUES_URL);
+            }
+            if about_link_tile(ui, p, tile_w, t.about_config_folder, t.about_open_folder).clicked()
+            {
+                open_config_folder();
+            }
+        });
+
+        ui.add_space(10.0);
+
+        // 3. System Snapshot Card (read once when dialog opened)
+        let (ram_opt, disk_opt, lifetime_bytes, lifetime_count, copied_active) =
+            if let Some(st) = &self.about_state {
+                let is_copied = st
+                    .copied_until
+                    .is_some_and(|until| Instant::now() < until);
+                (
+                    st.ram,
+                    st.disk.clone(),
+                    st.lifetime_freed_bytes,
+                    st.lifetime_trim_count,
+                    is_copied,
+                )
+            } else {
+                (None, None, 0, 0, false)
+            };
+        if copied_active {
+            ctx.request_repaint_after(Duration::from_millis(200));
+        }
+
+        Frame::NONE
+            .fill(p.surface_alt)
+            .stroke(Stroke::new(1.0, p.border))
+            .corner_radius(CornerRadius::same(RADIUS_PANEL))
+            .inner_margin(Margin::symmetric(12, 10))
+            .show(ui, |ui| {
+                ui.set_width(dialog_w - 24.0);
+                ui.spacing_mut().item_spacing.y = 6.0;
+                ui.label(
+                    RichText::new(t.about_system_snapshot)
+                        .font(theme::semibold(12.0))
+                        .color(p.text),
+                );
+
+                if let Some(ram) = ram_opt {
+                    about_storage_bar(
+                        ui,
+                        p,
+                        t.about_system_memory,
+                        ram.avail_bytes,
+                        ram.total_bytes,
+                        t.about_free_of,
+                    );
+                }
+                if let Some(disk) = &disk_opt {
+                    let drive_lbl = format!("{} ({})", t.about_system_drive, disk.drive_label);
+                    about_storage_bar(
+                        ui,
+                        p,
+                        &drive_lbl,
+                        disk.free_bytes,
+                        disk.total_bytes,
+                        t.about_free_of,
+                    );
+                }
+
+                ui.add_space(2.0);
+                let (sep_rect, _) =
+                    ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
+                ui.painter().rect_filled(sep_rect, 0.0, p.separator);
+
+                let lifetime_mb = lifetime_bytes as f64 / (1024.0 * 1024.0);
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(format!("{}:", t.about_all_time_freed))
+                            .size(11.5)
+                            .color(p.text_secondary),
+                    );
+                    ui.label(
+                        RichText::new(format!("{} ({}x)", format_mb(lifetime_mb), lifetime_count))
+                            .font(FontId::monospace(11.5))
+                            .color(p.metric_current),
+                    );
+                });
+            });
+
+        ui.add_space(10.0);
+
+        // 4. Credits (compact, no scrollbar)
+        ui.spacing_mut().item_spacing.y = 2.0;
+        ui.label(RichText::new(t.about_created_by).size(12.0).color(p.text));
+        ui.add(
+            Label::new(
+                RichText::new(format!(
+                    "{}: Rust, windows-rs, eframe/egui, tray-icon, rfd, serde.",
+                    t.about_stack_prefix
+                ))
+                .size(11.5)
+                .color(p.text_secondary),
+            )
+            .wrap(),
+        );
+
+        ui.add_space(14.0);
+
+        // 5. Footer Bar (Copy info + Close)
+        let mut done = false;
+        ui.horizontal(|ui| {
+            let copy_lbl = if copied_active {
+                RichText::new(t.about_copied).color(p.metric_current)
+            } else {
+                RichText::new(t.about_copy_info).color(p.text)
+            };
+            if ui
+                .add(Button::new(copy_lbl).min_size(vec2(92.0, 28.0)))
+                .clicked()
+            {
+                let mut lines = vec![format!("TrimRAM v{APP_VERSION} ({arch_label})")];
+                if let Some(ram) = ram_opt {
+                    let free_gb = ram.avail_bytes as f64 / (1024.0 * 1024.0 * 1024.0);
+                    let total_gb = ram.total_bytes as f64 / (1024.0 * 1024.0 * 1024.0);
+                    let free_pct = ((ram.avail_bytes as f64 / ram.total_bytes.max(1) as f64)
+                        * 100.0)
+                        .round() as u32;
+                    lines.push(format!(
+                        "RAM: {free_gb:.1} GB free of {total_gb:.1} GB ({free_pct}%)"
+                    ));
+                }
+                if let Some(disk) = &disk_opt {
+                    let free_gb = disk.free_bytes as f64 / (1024.0 * 1024.0 * 1024.0);
+                    let total_gb = disk.total_bytes as f64 / (1024.0 * 1024.0 * 1024.0);
+                    let free_pct = ((disk.free_bytes as f64 / disk.total_bytes.max(1) as f64)
+                        * 100.0)
+                        .round() as u32;
+                    lines.push(format!(
+                        "Disk ({}): {free_gb:.1} GB free of {total_gb:.1} GB ({free_pct}%)",
+                        disk.drive_label
+                    ));
+                }
+                let lifetime_mb = lifetime_bytes as f64 / (1024.0 * 1024.0);
+                lines.push(format!(
+                    "All-time freed: {} ({}x)",
+                    format_mb(lifetime_mb),
+                    lifetime_count
+                ));
+                lines.push(format!("Repository: {}", update::REPO_URL));
+                ctx.copy_text(lines.join("\n"));
+                if let Some(st) = &mut self.about_state {
+                    st.copied_until = Some(Instant::now() + Duration::from_millis(1500));
+                }
+                ctx.request_repaint_after(Duration::from_millis(200));
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 done = primary_button(ui, p, t.btn_close, true).clicked();
@@ -3044,7 +3527,7 @@ impl eframe::App for TrimRamApp {
 
         egui::Panel::top("menu_bar")
             .frame(Frame::NONE.fill(p.window_bg).inner_margin(Margin::symmetric(6, 2)))
-            .show(ui, |ui| self.menu_bar(ui, &ctx, t));
+            .show(ui, |ui| self.menu_bar(ui, &ctx, &p, t));
 
         egui::Panel::bottom("status_bar")
             .frame(
@@ -3245,7 +3728,13 @@ enum PrefsDialogAction {
     ImportBackup,
 }
 
-fn sidebar_nav_item(ui: &mut Ui, p: &Palette, label: &str, active: bool) -> Response {
+fn sidebar_nav_item(
+    ui: &mut Ui,
+    p: &Palette,
+    icon_id: Option<egui::TextureId>,
+    label: &str,
+    active: bool,
+) -> Response {
     let size = vec2(ui.available_width(), 30.0);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     if ui.is_rect_visible(rect) {
@@ -3262,13 +3751,26 @@ fn sidebar_nav_item(ui: &mut Ui, p: &Palette, label: &str, active: bool) -> Resp
             painter.rect_filled(rect, radius, p.control_hover);
         }
 
-        let (font, color) = if active {
-            (theme::semibold(13.0), p.text)
+        let (font, color, icon_tint) = if active {
+            (theme::semibold(13.0), p.text, p.accent)
+        } else if response.hovered() {
+            (FontId::proportional(13.0), p.text, p.text_secondary)
         } else {
-            (FontId::proportional(13.0), p.text_secondary)
+            (FontId::proportional(13.0), p.text_secondary, p.text_secondary)
+        };
+        let text_left = if let Some(tid) = icon_id {
+            let icon_rect = egui::Rect::from_center_size(
+                pos2(rect.left() + 17.0, rect.center().y),
+                vec2(15.0, 15.0),
+            );
+            let uv = egui::Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+            painter.image(tid, icon_rect, uv, icon_tint);
+            rect.left() + 31.0
+        } else {
+            rect.left() + 12.0
         };
         painter.text(
-            pos2(rect.left() + 12.0, rect.center().y),
+            pos2(text_left, rect.center().y),
             Align2::LEFT_CENTER,
             label,
             font,
@@ -3304,6 +3806,7 @@ fn prefs_tab_general(
     p: &Palette,
     t: &Strings,
     ctx: &egui::Context,
+    icons: &IconCache,
     draft: &mut PreferencesDraft,
     tray_available: bool,
 ) -> PrefsDialogAction {
@@ -3366,13 +3869,21 @@ fn prefs_tab_general(
     prefs_card(ui, p, t.prefs_backup_title, |ui| {
         ui.horizontal(|ui| {
             if ui
-                .add(Button::new(t.btn_export).min_size(vec2(92.0, 28.0)))
+                .add(
+                    icons
+                        .button(UiIcon::Download, t.btn_export, 14.0, p.text_secondary)
+                        .min_size(vec2(102.0, 28.0)),
+                )
                 .clicked()
             {
                 action = PrefsDialogAction::ExportBackup;
             }
             if ui
-                .add(Button::new(t.btn_import).min_size(vec2(92.0, 28.0)))
+                .add(
+                    icons
+                        .button(UiIcon::Upload, t.btn_import, 14.0, p.text_secondary)
+                        .min_size(vec2(102.0, 28.0)),
+                )
                 .clicked()
             {
                 action = PrefsDialogAction::ImportBackup;
@@ -3621,7 +4132,13 @@ fn prefs_tab_processes(ui: &mut Ui, p: &Palette, t: &Strings, draft: &mut Prefer
     );
 }
 
-fn prefs_tab_language(ui: &mut Ui, p: &Palette, t: &Strings, draft: &mut PreferencesDraft) {
+fn prefs_tab_language(
+    ui: &mut Ui,
+    p: &Palette,
+    t: &Strings,
+    loaded_cjk_group: Option<&'static str>,
+    draft: &mut PreferencesDraft,
+) {
     prefs_card(ui, p, t.prefs_language_title, |ui| {
         ui.add(
             TextEdit::singleline(&mut draft.language_search)
@@ -3631,12 +4148,13 @@ fn prefs_tab_language(ui: &mut Ui, p: &Palette, t: &Strings, draft: &mut Prefere
         );
 
         let query = draft.language_search.trim().to_ascii_lowercase();
-        let filtered: Vec<(&str, &str)> = LANGUAGES
+        let filtered: Vec<(&str, &str, &str)> = LANGUAGES
             .iter()
             .copied()
-            .filter(|(name, code)| {
+            .filter(|(native, latin, code)| {
                 query.is_empty()
-                    || name.to_ascii_lowercase().contains(&query)
+                    || native.to_ascii_lowercase().contains(&query)
+                    || latin.to_ascii_lowercase().contains(&query)
                     || code.to_ascii_lowercase().contains(&query)
             })
             .collect();
@@ -3668,7 +4186,7 @@ fn prefs_tab_language(ui: &mut Ui, p: &Palette, t: &Strings, draft: &mut Prefere
                     hdr_rect.bottom() - 0.5,
                     Stroke::new(1.0, p.border),
                 );
-                let code_col_x = hdr_rect.right() - 62.0;
+                let code_col_x = hdr_rect.right() - 58.0;
                 ui.painter().text(
                     pos2(hdr_rect.left() + 10.0, hdr_rect.center().y),
                     Align2::LEFT_CENTER,
@@ -3703,7 +4221,7 @@ fn prefs_tab_language(ui: &mut Ui, p: &Palette, t: &Strings, draft: &mut Prefere
                             });
                             return;
                         }
-                        for (idx, (name, code)) in filtered.iter().enumerate() {
+                        for (idx, (native, latin, code)) in filtered.iter().enumerate() {
                             let selected = draft.language.eq_ignore_ascii_case(code);
                             let (row_rect, resp) = ui.allocate_exact_size(
                                 vec2(ui.available_width(), 26.0),
@@ -3720,20 +4238,34 @@ fn prefs_tab_language(ui: &mut Ui, p: &Palette, t: &Strings, draft: &mut Prefere
                                     .rect_filled(row_rect, CornerRadius::ZERO, p.control_hover);
                             }
 
+                            // Mini vector flag (18 x 12 px)
+                            let flag_rect = egui::Rect::from_center_size(
+                                pos2(row_rect.left() + 19.0, row_rect.center().y),
+                                vec2(18.0, 12.0),
+                            );
+                            paint_lang_flag(ui.painter(), flag_rect, code, p.border_strong);
+
+                            let display_name =
+                                language_display_name(native, latin, code, loaded_cjk_group);
                             let name_font = if selected {
                                 theme::semibold(12.0)
                             } else {
                                 FontId::proportional(12.0)
                             };
-                            ui.painter().text(
-                                pos2(row_rect.left() + 10.0, row_rect.center().y),
+                            let row_code_x = row_rect.right() - 58.0;
+                            let name_clip = egui::Rect::from_min_max(
+                                pos2(row_rect.left() + 34.0, row_rect.top()),
+                                pos2((row_code_x - 6.0).max(row_rect.left() + 40.0), row_rect.bottom()),
+                            );
+                            ui.painter().with_clip_rect(name_clip).text(
+                                pos2(row_rect.left() + 35.0, row_rect.center().y),
                                 Align2::LEFT_CENTER,
-                                *name,
+                                display_name,
                                 name_font,
                                 p.text,
                             );
                             ui.painter().text(
-                                pos2(row_rect.right() - 62.0, row_rect.center().y),
+                                pos2(row_code_x, row_rect.center().y),
                                 Align2::LEFT_CENTER,
                                 *code,
                                 FontId::monospace(11.5),
@@ -3753,18 +4285,28 @@ fn prefs_tab_language(ui: &mut Ui, p: &Palette, t: &Strings, draft: &mut Prefere
 
         let selected_name = LANGUAGES
             .iter()
-            .find(|(_, code)| code.eq_ignore_ascii_case(&draft.language))
-            .map(|(name, _)| *name)
+            .find(|(_, _, code)| code.eq_ignore_ascii_case(&draft.language))
+            .map(|(native, latin, code)| {
+                language_display_name(native, latin, code, loaded_cjk_group)
+            })
             .unwrap_or("Custom");
-        ui.add_space(2.0);
-        ui.label(
-            RichText::new(format!(
-                "{}: {selected_name} ({})",
-                t.prefs_selected_prefix, draft.language
-            ))
-            .size(12.0)
-            .color(p.text),
-        );
+        ui.add_space(3.0);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            let (flag_rect, _) = ui.allocate_exact_size(vec2(18.0, 12.0), Sense::hover());
+            paint_lang_flag(ui.painter(), flag_rect, &draft.language, p.border_strong);
+            ui.add(
+                Label::new(
+                    RichText::new(format!(
+                        "{}: {selected_name} ({})",
+                        t.prefs_selected_prefix, draft.language
+                    ))
+                    .size(12.0)
+                    .color(p.text),
+                )
+                .wrap(),
+            );
+        });
         ui.add(
             Label::new(
                 RichText::new(t.prefs_lang_restart_note)
@@ -3774,6 +4316,191 @@ fn prefs_tab_language(ui: &mut Ui, p: &Palette, t: &Strings, draft: &mut Prefere
             .wrap(),
         );
     });
+}
+
+/// Paints a crisp 18x12 vector mini flag with 2px rounding and subtle 1px border.
+/// Zero texture RAM overhead and sharp at any DPI.
+fn paint_lang_flag(painter: &egui::Painter, rect: egui::Rect, code: &str, border: Color32) {
+    let rounding = CornerRadius::same(2);
+    let inner = rect.shrink(0.5);
+    let clip = painter.with_clip_rect(inner);
+    let w = inner.width();
+    let h = inner.height();
+    let x0 = inner.left();
+    let y0 = inner.top();
+    let x1 = inner.right();
+    let y1 = inner.bottom();
+    let cx = inner.center().x;
+    let cy = inner.center().y;
+
+    let white = Color32::from_rgb(255, 255, 255);
+    let red = Color32::from_rgb(206, 17, 38);
+
+    match code {
+        "en" => {
+            // United Kingdom (simplified Union Jack)
+            let blue = Color32::from_rgb(1, 33, 105);
+            let uk_red = Color32::from_rgb(200, 16, 46);
+            clip.rect_filled(inner, rounding, blue);
+            clip.line_segment([pos2(x0, y0), pos2(x1, y1)], Stroke::new(2.4, white));
+            clip.line_segment([pos2(x1, y0), pos2(x0, y1)], Stroke::new(2.4, white));
+            clip.line_segment([pos2(x0, y0), pos2(x1, y1)], Stroke::new(1.0, uk_red));
+            clip.line_segment([pos2(x1, y0), pos2(x0, y1)], Stroke::new(1.0, uk_red));
+            clip.line_segment([pos2(x0, cy), pos2(x1, cy)], Stroke::new(3.4, white));
+            clip.line_segment([pos2(cx, y0), pos2(cx, y1)], Stroke::new(3.4, white));
+            clip.line_segment([pos2(x0, cy), pos2(x1, cy)], Stroke::new(1.8, uk_red));
+            clip.line_segment([pos2(cx, y0), pos2(cx, y1)], Stroke::new(1.8, uk_red));
+        }
+        "id" => {
+            // Indonesia: red top, white bottom
+            clip.rect_filled(
+                egui::Rect::from_min_max(pos2(x0, y0), pos2(x1, cy)),
+                CornerRadius::ZERO,
+                red,
+            );
+            clip.rect_filled(
+                egui::Rect::from_min_max(pos2(x0, cy), pos2(x1, y1)),
+                CornerRadius::ZERO,
+                white,
+            );
+        }
+        "de" => {
+            // Germany: black, red, gold
+            let h3 = h / 3.0;
+            clip.rect_filled(
+                egui::Rect::from_min_max(pos2(x0, y0), pos2(x1, y0 + h3)),
+                CornerRadius::ZERO,
+                Color32::from_rgb(20, 22, 26),
+            );
+            clip.rect_filled(
+                egui::Rect::from_min_max(pos2(x0, y0 + h3), pos2(x1, y0 + 2.0 * h3)),
+                CornerRadius::ZERO,
+                Color32::from_rgb(221, 0, 0),
+            );
+            clip.rect_filled(
+                egui::Rect::from_min_max(pos2(x0, y0 + 2.0 * h3), pos2(x1, y1)),
+                CornerRadius::ZERO,
+                Color32::from_rgb(255, 206, 0),
+            );
+        }
+        "es" => {
+            // Spain: red, thick yellow, red + small crest dot
+            let es_red = Color32::from_rgb(170, 21, 27);
+            let es_yellow = Color32::from_rgb(241, 191, 0);
+            let band = h * 0.25;
+            clip.rect_filled(inner, CornerRadius::ZERO, es_yellow);
+            clip.rect_filled(
+                egui::Rect::from_min_max(pos2(x0, y0), pos2(x1, y0 + band)),
+                CornerRadius::ZERO,
+                es_red,
+            );
+            clip.rect_filled(
+                egui::Rect::from_min_max(pos2(x0, y1 - band), pos2(x1, y1)),
+                CornerRadius::ZERO,
+                es_red,
+            );
+            clip.rect_filled(
+                egui::Rect::from_center_size(pos2(x0 + w * 0.30, cy), vec2(2.2, 2.8)),
+                CornerRadius::same(1),
+                es_red,
+            );
+        }
+        "fr" => {
+            // France: blue, white, red vertical
+            let w3 = w / 3.0;
+            clip.rect_filled(
+                egui::Rect::from_min_max(pos2(x0, y0), pos2(x0 + w3, y1)),
+                CornerRadius::ZERO,
+                Color32::from_rgb(0, 35, 149),
+            );
+            clip.rect_filled(
+                egui::Rect::from_min_max(pos2(x0 + w3, y0), pos2(x0 + 2.0 * w3, y1)),
+                CornerRadius::ZERO,
+                white,
+            );
+            clip.rect_filled(
+                egui::Rect::from_min_max(pos2(x0 + 2.0 * w3, y0), pos2(x1, y1)),
+                CornerRadius::ZERO,
+                Color32::from_rgb(237, 41, 57),
+            );
+        }
+        "ja" => {
+            // Japan: white with centered crimson circle
+            clip.rect_filled(inner, CornerRadius::ZERO, white);
+            clip.circle_filled(pos2(cx, cy), 3.1, Color32::from_rgb(188, 0, 45));
+        }
+        "ko" => {
+            // South Korea: white with red-blue Taegeuk center & subtle corner bars
+            clip.rect_filled(inner, CornerRadius::ZERO, white);
+            let r = 3.0;
+            clip.circle_filled(pos2(cx, cy), r, Color32::from_rgb(0, 71, 160));
+            // Top half red overlay clipped to upper half of circle
+            let top_clip = painter.with_clip_rect(egui::Rect::from_min_max(
+                pos2(x0, y0),
+                pos2(x1, cy),
+            ));
+            top_clip.circle_filled(pos2(cx, cy), r, Color32::from_rgb(205, 46, 58));
+            let trigram = Color32::from_rgb(45, 50, 58);
+            clip.line_segment(
+                [pos2(x0 + 2.2, y0 + 3.2), pos2(x0 + 4.4, y0 + 1.8)],
+                Stroke::new(0.9, trigram),
+            );
+            clip.line_segment(
+                [pos2(x1 - 4.4, y0 + 1.8), pos2(x1 - 2.2, y0 + 3.2)],
+                Stroke::new(0.9, trigram),
+            );
+            clip.line_segment(
+                [pos2(x0 + 2.2, y1 - 3.2), pos2(x0 + 4.4, y1 - 1.8)],
+                Stroke::new(0.9, trigram),
+            );
+            clip.line_segment(
+                [pos2(x1 - 4.4, y1 - 1.8), pos2(x1 - 2.2, y1 - 3.2)],
+                Stroke::new(0.9, trigram),
+            );
+        }
+        "pt-BR" => {
+            // Brazil: green, yellow diamond, blue circle
+            clip.rect_filled(inner, CornerRadius::ZERO, Color32::from_rgb(0, 156, 59));
+            let diamond = vec![
+                pos2(cx, y0 + 1.6),
+                pos2(x1 - 2.2, cy),
+                pos2(cx, y1 - 1.6),
+                pos2(x0 + 2.2, cy),
+            ];
+            clip.add(Shape::convex_polygon(
+                diamond,
+                Color32::from_rgb(255, 223, 0),
+                Stroke::NONE,
+            ));
+            clip.circle_filled(pos2(cx, cy), 2.3, Color32::from_rgb(0, 39, 118));
+            clip.line_segment(
+                [pos2(cx - 2.1, cy - 0.2), pos2(cx + 2.1, cy + 0.3)],
+                Stroke::new(0.6, white),
+            );
+        }
+        "zh-CN" => {
+            // China: red with small yellow star accents
+            let gold = Color32::from_rgb(255, 222, 0);
+            clip.rect_filled(inner, CornerRadius::ZERO, Color32::from_rgb(222, 41, 16));
+            clip.circle_filled(pos2(x0 + 4.2, y0 + 3.8), 1.5, gold);
+            clip.circle_filled(pos2(x0 + 6.8, y0 + 2.0), 0.6, gold);
+            clip.circle_filled(pos2(x0 + 7.6, y0 + 3.4), 0.6, gold);
+            clip.circle_filled(pos2(x0 + 7.4, y0 + 5.0), 0.6, gold);
+            clip.circle_filled(pos2(x0 + 6.4, y0 + 6.2), 0.6, gold);
+        }
+        "zh-TW" => {
+            // Taiwan: red with blue canton top-left + white sun dot
+            clip.rect_filled(inner, CornerRadius::ZERO, Color32::from_rgb(254, 0, 0));
+            let canton = egui::Rect::from_min_max(pos2(x0, y0), pos2(cx, cy + 0.5));
+            clip.rect_filled(canton, CornerRadius::ZERO, Color32::from_rgb(0, 0, 149));
+            clip.circle_filled(canton.center(), 1.6, white);
+        }
+        _ => {
+            clip.rect_filled(inner, CornerRadius::ZERO, Color32::from_rgb(120, 128, 138));
+        }
+    }
+
+    painter.rect_stroke(rect, rounding, Stroke::new(1.0, border), StrokeKind::Inside);
 }
 
 // ---------------------------------------------------------------------------
@@ -4201,5 +4928,138 @@ fn format_interval(ms: u64, t: &Strings) -> String {
         }
     } else {
         format!("{ms} ms")
+    }
+}
+
+fn about_pill(ui: &mut Ui, p: &Palette, text: &str, accented: bool) {
+    let (fill, stroke, text_col) = if accented {
+        (p.selection, p.accent, p.text)
+    } else {
+        (p.surface, p.border, p.text_secondary)
+    };
+    Frame::NONE
+        .fill(fill)
+        .stroke(Stroke::new(1.0, stroke))
+        .corner_radius(CornerRadius::same(RADIUS_CONTROL))
+        .inner_margin(Margin::symmetric(6, 1))
+        .show(ui, |ui| {
+            ui.label(
+                RichText::new(text)
+                    .font(FontId::monospace(10.5))
+                    .color(text_col),
+            );
+        });
+}
+
+fn about_link_tile(
+    ui: &mut Ui,
+    p: &Palette,
+    width: f32,
+    title: &str,
+    subtitle: &str,
+) -> Response {
+    let height = 44.0;
+    let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
+    if response.hovered() {
+        ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+    }
+    if ui.is_rect_visible(rect) {
+        let fill = if response.is_pointer_button_down_on() {
+            p.control_pressed
+        } else if response.hovered() {
+            p.control_hover
+        } else {
+            p.surface_alt
+        };
+        let border = if response.hovered() {
+            p.border_strong
+        } else {
+            p.border
+        };
+        let painter = ui.painter();
+        painter.rect(
+            rect,
+            CornerRadius::same(RADIUS_CONTROL),
+            fill,
+            Stroke::new(1.0, border),
+            StrokeKind::Inside,
+        );
+
+        let clip = painter.with_clip_rect(rect.shrink2(vec2(10.0, 4.0)));
+        clip.text(
+            pos2(rect.left() + 10.0, rect.top() + 14.0),
+            Align2::LEFT_CENTER,
+            title,
+            theme::semibold(11.0),
+            p.text_secondary,
+        );
+        clip.text(
+            pos2(rect.left() + 10.0, rect.top() + 30.0),
+            Align2::LEFT_CENTER,
+            subtitle,
+            FontId::proportional(11.5),
+            p.accent,
+        );
+    }
+    response
+}
+
+fn about_storage_bar(
+    ui: &mut Ui,
+    p: &Palette,
+    label: &str,
+    free_bytes: u64,
+    total_bytes: u64,
+    free_of_word: &str,
+) {
+    let total = total_bytes.max(1);
+    let free_gb = free_bytes as f64 / (1024.0 * 1024.0 * 1024.0);
+    let total_gb = total as f64 / (1024.0 * 1024.0 * 1024.0);
+    let free_ratio = (free_bytes as f64 / total as f64).clamp(0.0, 1.0) as f32;
+    let free_pct = (free_ratio * 100.0).round() as u32;
+    let stats_text = format!("{free_gb:.1} GB {free_of_word} {total_gb:.1} GB · {free_pct}%");
+
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(label).size(11.5).color(p.text));
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.label(
+                RichText::new(stats_text)
+                    .font(FontId::monospace(11.0))
+                    .color(p.text_secondary),
+            );
+        });
+    });
+
+    let (bar_rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 5.0), Sense::hover());
+    let radius = CornerRadius::same(3);
+    ui.painter().rect_filled(bar_rect, radius, p.track);
+    let fill_w = (bar_rect.width() * free_ratio).clamp(0.0, bar_rect.width());
+    if fill_w > 0.5 {
+        let bar_color = if free_pct < 15 {
+            p.error
+        } else if free_pct <= 30 {
+            p.warning
+        } else {
+            p.metric_current
+        };
+        let fill_rect = egui::Rect::from_min_size(bar_rect.min, vec2(fill_w, bar_rect.height()));
+        ui.painter().rect_filled(fill_rect, radius, bar_color);
+    }
+}
+
+fn open_config_folder() {
+    let config_path = Config::config_path();
+    let dir = config_path
+        .parent()
+        .map(std::path::Path::to_path_buf)
+        .or_else(|| {
+            std::env::current_exe()
+                .ok()
+                .and_then(|p| p.parent().map(std::path::Path::to_path_buf))
+        });
+    if let Some(folder) = dir {
+        let _ = std::process::Command::new("explorer.exe")
+            .arg(folder)
+            .spawn();
     }
 }

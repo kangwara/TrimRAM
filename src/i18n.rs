@@ -131,10 +131,12 @@ pub struct Strings {
     pub prefs_selected_prefix: &'static str,
     pub prefs_lang_restart_note: &'static str,
 
-    // About dialog
+    // About dialog (legacy strings kept for compatibility)
+    #[allow(dead_code)]
     pub about_version_prefix: &'static str,
+    #[allow(dead_code)]
     pub about_desc: &'static str,
-    pub about_footer: &'static str,
+    #[allow(dead_code)]
     pub about_project_page: &'static str,
 
     // Floating toast notification
@@ -241,6 +243,33 @@ pub struct Strings {
     pub btn_reset_stats: &'static str,
     pub notice_stats_reset: &'static str,
     pub notice_pids_copied: &'static str,
+
+    // Update checker & About extras
+    pub update_title: &'static str,
+    pub update_checking: &'static str,
+    pub update_up_to_date: &'static str,
+    pub update_available: &'static str,
+    pub update_current_version: &'static str,
+    pub update_latest_version: &'static str,
+    pub update_no_releases: &'static str,
+    pub update_failed: &'static str,
+    pub update_open_release: &'static str,
+    pub update_retry: &'static str,
+    pub about_releases: &'static str,
+    pub about_repository: &'static str,
+    pub about_check_releases: &'static str,
+    pub about_report_issue: &'static str,
+    pub about_config_folder: &'static str,
+    pub about_open_folder: &'static str,
+    pub about_system_snapshot: &'static str,
+    pub about_system_memory: &'static str,
+    pub about_system_drive: &'static str,
+    pub about_free_of: &'static str,
+    pub about_all_time_freed: &'static str,
+    pub about_created_by: &'static str,
+    pub about_stack_prefix: &'static str,
+    pub about_copy_info: &'static str,
+    pub about_copied: &'static str,
 }
 
 pub static EN: Strings = Strings {
@@ -367,8 +396,6 @@ pub static EN: Strings = Strings {
     about_version_prefix: "Version",
     about_desc:
         "TrimRAM keeps your browser's memory footprint in check by periodically trimming the working set of selected processes with the Windows EmptyWorkingSet API.",
-    about_footer:
-        "Built with Rust and egui. Settings are stored next to the executable in trimram.json.",
     about_project_page: "Project page",
 
     toast_title: "TrimRAM minimized to tray",
@@ -469,6 +496,31 @@ pub static EN: Strings = Strings {
     btn_reset_stats: "Reset stats",
     notice_stats_reset: "Lifetime statistics reset.",
     notice_pids_copied: "Process list copied to clipboard.",
+    update_title: "Check for updates",
+    update_checking: "Checking for updates...",
+    update_up_to_date: "You are using the latest version.",
+    update_available: "A new version is available.",
+    update_current_version: "Installed version",
+    update_latest_version: "Latest version",
+    update_no_releases: "No public releases have been published yet.",
+    update_failed: "Unable to check for updates. Please check your internet connection and try again.",
+    update_open_release: "Open release page",
+    update_retry: "Check again",
+    about_releases: "Releases",
+    about_repository: "Repository",
+    about_check_releases: "Check latest releases",
+    about_report_issue: "Report Issue",
+    about_config_folder: "Config Folder",
+    about_open_folder: "Open folder",
+    about_system_snapshot: "System Snapshot",
+    about_system_memory: "System Memory (RAM)",
+    about_system_drive: "System Drive",
+    about_free_of: "free of",
+    about_all_time_freed: "All-time freed",
+    about_created_by: "Created by kangwara",
+    about_stack_prefix: "Open-source stack",
+    about_copy_info: "Copy info",
+    about_copied: "Copied!",
 };
 
 pub static ID: Strings = Strings {
@@ -596,8 +648,6 @@ pub static ID: Strings = Strings {
     about_version_prefix: "Versi",
     about_desc:
         "TrimRAM menjaga penggunaan memori browser tetap ringan dengan memangkas working set proses terpilih secara berkala melalui Windows EmptyWorkingSet API.",
-    about_footer:
-        "Dibuat dengan Rust dan egui. Pengaturan disimpan di sebelah file executable pada trimram.json.",
     about_project_page: "Halaman proyek",
 
     toast_title: "TrimRAM diminimalkan ke tray",
@@ -698,6 +748,31 @@ pub static ID: Strings = Strings {
     btn_reset_stats: "Reset statistik",
     notice_stats_reset: "Statistik penghematan direset.",
     notice_pids_copied: "Daftar proses disalin ke clipboard.",
+    update_title: "Periksa pembaruan",
+    update_checking: "Memeriksa pembaruan...",
+    update_up_to_date: "Versi terbaru sudah terpasang.",
+    update_available: "Pembaruan baru tersedia.",
+    update_current_version: "Versi terpasang",
+    update_latest_version: "Versi terbaru",
+    update_no_releases: "Belum ada rilis publik yang tersedia di GitHub.",
+    update_failed: "Gagal terhubung ke GitHub. Periksa koneksi internet lalu coba lagi.",
+    update_open_release: "Buka halaman rilis",
+    update_retry: "Periksa lagi",
+    about_releases: "Rilis",
+    about_repository: "Repositori",
+    about_check_releases: "Lihat rilis terbaru",
+    about_report_issue: "Laporkan Masalah",
+    about_config_folder: "Folder Konfigurasi",
+    about_open_folder: "Buka folder",
+    about_system_snapshot: "Ringkasan Sistem",
+    about_system_memory: "Memori Sistem (RAM)",
+    about_system_drive: "Drive Sistem",
+    about_free_of: "bebas dari",
+    about_all_time_freed: "Total dihemat",
+    about_created_by: "Dibuat oleh kangwara",
+    about_stack_prefix: "Teknologi open-source",
+    about_copy_info: "Salin info",
+    about_copied: "Tersalin!",
 };
 
 pub static DE: Strings = Strings {
@@ -824,8 +899,6 @@ pub static DE: Strings = Strings {
     about_version_prefix: "Version",
     about_desc:
         "TrimRAM hält den Speicherverbrauch Ihres Browsers niedrig, indem der Arbeitssatz ausgewählter Prozesse regelmäßig über die Windows-API EmptyWorkingSet bereinigt wird.",
-    about_footer:
-        "Entwickelt mit Rust und egui. Einstellungen liegen neben der Anwendung in trimram.json.",
     about_project_page: "Projektseite",
 
     toast_title: "TrimRAM im Infobereich",
@@ -926,6 +999,31 @@ pub static DE: Strings = Strings {
     btn_reset_stats: "Zurücksetzen",
     notice_stats_reset: "Statistiken zurückgesetzt.",
     notice_pids_copied: "Prozessliste in Zwischenablage kopiert.",
+    update_title: "Nach Updates suchen",
+    update_checking: "Suche nach Updates...",
+    update_up_to_date: "Sie verwenden bereits die neueste Version.",
+    update_available: "Eine neue Version ist verfügbar.",
+    update_current_version: "Installierte Version",
+    update_latest_version: "Neueste Version",
+    update_no_releases: "Noch keine öffentlichen Releases auf GitHub gefunden.",
+    update_failed: "Verbindung zu GitHub fehlgeschlagen. Bitte prüfen Sie Ihre Internetverbindung.",
+    update_open_release: "Release-Seite öffnen",
+    update_retry: "Erneut prüfen",
+    about_releases: "Releases",
+    about_repository: "Repository",
+    about_check_releases: "Neueste Releases prüfen",
+    about_report_issue: "Problem melden",
+    about_config_folder: "Konfigurationsordner",
+    about_open_folder: "Ordner öffnen",
+    about_system_snapshot: "Systemübersicht",
+    about_system_memory: "Arbeitsspeicher (RAM)",
+    about_system_drive: "Systemlaufwerk",
+    about_free_of: "frei von",
+    about_all_time_freed: "Gesamt freigegeben",
+    about_created_by: "Erstellt von kangwara",
+    about_stack_prefix: "Open-Source-Stack",
+    about_copy_info: "Info kopieren",
+    about_copied: "Kopiert!",
 };
 
 pub static ES: Strings = Strings {
@@ -1052,8 +1150,6 @@ pub static ES: Strings = Strings {
     about_version_prefix: "Versión",
     about_desc:
         "TrimRAM mantiene bajo control el consumo de memoria de tu navegador reduciendo periódicamente el conjunto de trabajo mediante la API EmptyWorkingSet de Windows.",
-    about_footer:
-        "Desarrollado con Rust y egui. La configuración se guarda junto al ejecutable en trimram.json.",
     about_project_page: "Página del proyecto",
 
     toast_title: "TrimRAM minimizado a la bandeja",
@@ -1154,6 +1250,31 @@ pub static ES: Strings = Strings {
     btn_reset_stats: "Restablecer",
     notice_stats_reset: "Estadísticas restablecidas.",
     notice_pids_copied: "Lista de procesos copiada al portapapeles.",
+    update_title: "Buscar actualizaciones",
+    update_checking: "Buscando actualizaciones...",
+    update_up_to_date: "Ya tienes la versión más reciente.",
+    update_available: "Hay una nueva versión disponible.",
+    update_current_version: "Versión instalada",
+    update_latest_version: "Última versión",
+    update_no_releases: "Aún no hay versiones públicas en GitHub.",
+    update_failed: "No se pudo conectar con GitHub. Revisa tu conexión a internet e inténtalo de nuevo.",
+    update_open_release: "Abrir página de lanzamientos",
+    update_retry: "Comprobar de nuevo",
+    about_releases: "Lanzamientos",
+    about_repository: "Repositorio",
+    about_check_releases: "Ver últimos lanzamientos",
+    about_report_issue: "Reportar problema",
+    about_config_folder: "Carpeta de configuración",
+    about_open_folder: "Abrir carpeta",
+    about_system_snapshot: "Resumen del sistema",
+    about_system_memory: "Memoria del sistema (RAM)",
+    about_system_drive: "Unidad del sistema",
+    about_free_of: "libres de",
+    about_all_time_freed: "Total liberado",
+    about_created_by: "Creado por kangwara",
+    about_stack_prefix: "Stack de código abierto",
+    about_copy_info: "Copiar info",
+    about_copied: "¡Copiado!",
 };
 
 pub static FR: Strings = Strings {
@@ -1280,8 +1401,6 @@ pub static FR: Strings = Strings {
     about_version_prefix: "Version",
     about_desc:
         "TrimRAM maîtrise l'empreinte mémoire de votre navigateur en réduisant périodiquement la plage de travail via l'API Windows EmptyWorkingSet.",
-    about_footer:
-        "Conçu avec Rust et egui. Les paramètres sont stockés près de l'exécutable dans trimram.json.",
     about_project_page: "Page du projet",
 
     toast_title: "TrimRAM réduit dans la barre",
@@ -1382,6 +1501,31 @@ pub static FR: Strings = Strings {
     btn_reset_stats: "Réinitialiser",
     notice_stats_reset: "Statistiques réinitialisées.",
     notice_pids_copied: "Liste des processus copiée.",
+    update_title: "Rechercher des mises à jour",
+    update_checking: "Recherche de mises à jour...",
+    update_up_to_date: "Vous utilisez déjà la dernière version.",
+    update_available: "Une nouvelle version est disponible.",
+    update_current_version: "Version installée",
+    update_latest_version: "Dernière version",
+    update_no_releases: "Aucune version publique n'a encore été publiée sur GitHub.",
+    update_failed: "Impossible de joindre GitHub. Vérifiez votre connexion Internet et réessayez.",
+    update_open_release: "Ouvrir la page des versions",
+    update_retry: "Vérifier à nouveau",
+    about_releases: "Versions",
+    about_repository: "Dépôt",
+    about_check_releases: "Voir les dernières versions",
+    about_report_issue: "Signaler un problème",
+    about_config_folder: "Dossier de configuration",
+    about_open_folder: "Ouvrir le dossier",
+    about_system_snapshot: "Aperçu du système",
+    about_system_memory: "Mémoire système (RAM)",
+    about_system_drive: "Disque système",
+    about_free_of: "libres sur",
+    about_all_time_freed: "Total libéré",
+    about_created_by: "Créé par kangwara",
+    about_stack_prefix: "Stack open source",
+    about_copy_info: "Copier les infos",
+    about_copied: "Copié !",
 };
 
 pub static JA: Strings = Strings {
@@ -1507,8 +1651,6 @@ pub static JA: Strings = Strings {
     about_version_prefix: "バージョン",
     about_desc:
         "TrimRAM は Windows の EmptyWorkingSet API を使用し、選択したプロセスのワーキングセットを定期的に解放してブラウザのメモリ使用量を抑えます。",
-    about_footer:
-        "Rust と egui で構築。設定は実行ファイルと同じフォルダの trimram.json に保存されます。",
     about_project_page: "プロジェクトページ",
 
     toast_title: "TrimRAM をトレイに最小化しました",
@@ -1608,6 +1750,31 @@ pub static JA: Strings = Strings {
     btn_reset_stats: "統計リセット",
     notice_stats_reset: "累計統計をリセットしました。",
     notice_pids_copied: "プロセス一覧をコピーしました。",
+    update_title: "アップデートの確認",
+    update_checking: "アップデートを確認しています...",
+    update_up_to_date: "最新バージョンを使用しています。",
+    update_available: "新しいバージョンが利用可能です。",
+    update_current_version: "インストール済み",
+    update_latest_version: "最新バージョン",
+    update_no_releases: "GitHub に公開リリースがまだありません。",
+    update_failed: "GitHub に接続できませんでした。インターネット接続を確認して再試行してください。",
+    update_open_release: "リリースページを開く",
+    update_retry: "再確認",
+    about_releases: "リリース",
+    about_repository: "リポジトリ",
+    about_check_releases: "最新リリースを確認",
+    about_report_issue: "問題を報告",
+    about_config_folder: "設定フォルダ",
+    about_open_folder: "フォルダを開く",
+    about_system_snapshot: "システム概要",
+    about_system_memory: "システムメモリ (RAM)",
+    about_system_drive: "システムドライブ",
+    about_free_of: "空き /",
+    about_all_time_freed: "累計解放量",
+    about_created_by: "作者: kangwara",
+    about_stack_prefix: "オープンソース技術",
+    about_copy_info: "情報をコピー",
+    about_copied: "コピーしました！",
 };
 
 pub static KO: Strings = Strings {
@@ -1733,8 +1900,6 @@ pub static KO: Strings = Strings {
     about_version_prefix: "버전",
     about_desc:
         "TrimRAM은 Windows EmptyWorkingSet API로 선택한 프로세스의 작업 집합을 주기적으로 정리하여 브라우저 메모리 사용량을 낮게 유지합니다.",
-    about_footer:
-        "Rust와 egui로 제작되었습니다. 설정은 실행 파일 옆의 trimram.json에 저장됩니다.",
     about_project_page: "프로젝트 페이지",
 
     toast_title: "TrimRAM이 트레이로 최소화됨",
@@ -1834,6 +1999,31 @@ pub static KO: Strings = Strings {
     btn_reset_stats: "통계 초기화",
     notice_stats_reset: "누적 통계가 초기화되었습니다.",
     notice_pids_copied: "프로세스 목록이 복사되었습니다.",
+    update_title: "업데이트 확인",
+    update_checking: "업데이트를 확인하는 중...",
+    update_up_to_date: "최신 버전을 사용 중입니다.",
+    update_available: "새 버전을 사용할 수 있습니다.",
+    update_current_version: "설치된 버전",
+    update_latest_version: "최신 버전",
+    update_no_releases: "GitHub에 아직 공개된 릴리스가 없습니다.",
+    update_failed: "GitHub에 연결할 수 없습니다. 인터넷 연결을 확인한 후 다시 시도하세요.",
+    update_open_release: "릴리스 페이지 열기",
+    update_retry: "다시 확인",
+    about_releases: "릴리스",
+    about_repository: "저장소",
+    about_check_releases: "최신 릴리스 확인",
+    about_report_issue: "문제 보고",
+    about_config_folder: "설정 폴더",
+    about_open_folder: "폴더 열기",
+    about_system_snapshot: "시스템 요약",
+    about_system_memory: "시스템 메모리 (RAM)",
+    about_system_drive: "시스템 드라이브",
+    about_free_of: "여유 /",
+    about_all_time_freed: "누적 확보량",
+    about_created_by: "제작: kangwara",
+    about_stack_prefix: "오픈소스 스택",
+    about_copy_info: "정보 복사",
+    about_copied: "복사됨!",
 };
 
 pub static PT_BR: Strings = Strings {
@@ -1960,8 +2150,6 @@ pub static PT_BR: Strings = Strings {
     about_version_prefix: "Versão",
     about_desc:
         "O TrimRAM mantém o consumo de memória do navegador sob controle reduzindo periodicamente o conjunto de trabalho com a API EmptyWorkingSet do Windows.",
-    about_footer:
-        "Criado com Rust e egui. Configurações salvas ao lado do executável em trimram.json.",
     about_project_page: "Página do projeto",
 
     toast_title: "TrimRAM minimizado na bandeja",
@@ -2062,6 +2250,31 @@ pub static PT_BR: Strings = Strings {
     btn_reset_stats: "Redefinir",
     notice_stats_reset: "Estatísticas redefinidas.",
     notice_pids_copied: "Lista de processos copiada.",
+    update_title: "Verificar atualizações",
+    update_checking: "Verificando atualizações...",
+    update_up_to_date: "Você já está usando a versão mais recente.",
+    update_available: "Uma nova versão está disponível.",
+    update_current_version: "Versão instalada",
+    update_latest_version: "Versão mais recente",
+    update_no_releases: "Nenhum lançamento público encontrado no GitHub ainda.",
+    update_failed: "Não foi possível conectar ao GitHub. Verifique sua conexão com a internet e tente novamente.",
+    update_open_release: "Abrir página de lançamentos",
+    update_retry: "Verificar novamente",
+    about_releases: "Lançamentos",
+    about_repository: "Repositório",
+    about_check_releases: "Ver últimos lançamentos",
+    about_report_issue: "Relatar problema",
+    about_config_folder: "Pasta de configuração",
+    about_open_folder: "Abrir pasta",
+    about_system_snapshot: "Resumo do sistema",
+    about_system_memory: "Memória do sistema (RAM)",
+    about_system_drive: "Unidade do sistema",
+    about_free_of: "livres de",
+    about_all_time_freed: "Total liberado",
+    about_created_by: "Criado por kangwara",
+    about_stack_prefix: "Stack open-source",
+    about_copy_info: "Copiar info",
+    about_copied: "Copiado!",
 };
 
 pub static ZH_CN: Strings = Strings {
@@ -2183,7 +2396,6 @@ pub static ZH_CN: Strings = Strings {
     about_version_prefix: "版本",
     about_desc:
         "TrimRAM 通过 Windows EmptyWorkingSet API 定期修剪所选进程的工作集，让浏览器内存占用保持轻量。",
-    about_footer: "基于 Rust 和 egui 构建，配置文件保存在程序同目录的 trimram.json 中。",
     about_project_page: "项目主页",
 
     toast_title: "TrimRAM 已最小化到托盘",
@@ -2281,6 +2493,31 @@ pub static ZH_CN: Strings = Strings {
     btn_reset_stats: "重置统计",
     notice_stats_reset: "累计统计已重置。",
     notice_pids_copied: "进程列表已复制到剪贴板。",
+    update_title: "检查更新",
+    update_checking: "正在检查更新...",
+    update_up_to_date: "您已安装最新版本。",
+    update_available: "发现新版本。",
+    update_current_version: "当前版本",
+    update_latest_version: "最新版本",
+    update_no_releases: "GitHub 上尚未发布公开版本。",
+    update_failed: "无法连接到 GitHub，请检查网络连接后重试。",
+    update_open_release: "打开发布页面",
+    update_retry: "重新检查",
+    about_releases: "发布版本",
+    about_repository: "代码仓库",
+    about_check_releases: "查看最新发布",
+    about_report_issue: "报告问题",
+    about_config_folder: "配置目录",
+    about_open_folder: "打开文件夹",
+    about_system_snapshot: "系统快照",
+    about_system_memory: "系统内存 (RAM)",
+    about_system_drive: "系统盘",
+    about_free_of: "可用 /",
+    about_all_time_freed: "累计释放",
+    about_created_by: "作者：kangwara",
+    about_stack_prefix: "开源技术栈",
+    about_copy_info: "复制信息",
+    about_copied: "已复制！",
 };
 
 pub static ZH_TW: Strings = Strings {
@@ -2402,7 +2639,6 @@ pub static ZH_TW: Strings = Strings {
     about_version_prefix: "版本",
     about_desc:
         "TrimRAM 透過 Windows EmptyWorkingSet API 定期修剪所選程序的工作集，讓瀏覽器記憶體佔用維持輕量。",
-    about_footer: "使用 Rust 與 egui 打造，設定檔儲存在執行檔同目錄的 trimram.json 中。",
     about_project_page: "專案頁面",
 
     toast_title: "TrimRAM 已最小化至系統匣",
@@ -2500,6 +2736,31 @@ pub static ZH_TW: Strings = Strings {
     btn_reset_stats: "重設統計",
     notice_stats_reset: "累計統計已重設。",
     notice_pids_copied: "程序清單已複製到剪貼簿。",
+    update_title: "檢查更新",
+    update_checking: "正在檢查更新...",
+    update_up_to_date: "您已安裝最新版本。",
+    update_available: "有新版本可用。",
+    update_current_version: "目前版本",
+    update_latest_version: "最新版本",
+    update_no_releases: "GitHub 上尚未發佈公開版本。",
+    update_failed: "無法連線到 GitHub，請檢查網路連線後重試。",
+    update_open_release: "開啟發佈頁面",
+    update_retry: "重新檢查",
+    about_releases: "發佈版本",
+    about_repository: "程式碼儲存庫",
+    about_check_releases: "查看最新發佈",
+    about_report_issue: "回報問題",
+    about_config_folder: "設定資料夾",
+    about_open_folder: "開啟資料夾",
+    about_system_snapshot: "系統快照",
+    about_system_memory: "系統記憶體 (RAM)",
+    about_system_drive: "系統磁碟",
+    about_free_of: "可用 /",
+    about_all_time_freed: "累計釋放",
+    about_created_by: "作者：kangwara",
+    about_stack_prefix: "開源技術堆疊",
+    about_copy_info: "複製資訊",
+    about_copied: "已複製！",
 };
 
 /// Returns the localized string table for `lang`.

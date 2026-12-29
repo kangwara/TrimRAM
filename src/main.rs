@@ -4,12 +4,14 @@ mod autostart;
 mod config;
 mod exe_info;
 mod i18n;
+mod icons;
 mod memory;
 mod single_instance;
 mod theme;
 mod toast;
 mod tray;
 mod ui;
+mod update;
 
 use eframe::egui;
 use single_instance::SingleInstanceGuard;
