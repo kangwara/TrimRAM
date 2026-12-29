@@ -1,0 +1,17 @@
+# Build & installer outputs
+/target/
+target/
+/dist/
+dist/
+/Output/
+Output/
+
+# User configuration & backups
+trimram.json
+trimram-backup.json
+
+# Logs & OS temporary files
+*.log
+Thumbs.db
+Desktop.ini
+.DS_Store
