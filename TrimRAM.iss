@@ -23,6 +23,7 @@ DisableWelcomePage=no
 DisableDirPage=auto
 DisableProgramGroupPage=yes
 DisableReadyPage=no
+LicenseFile=assets\installer\LICENSE_INSTALLER.txt
 SetupIconFile=assets\trimram.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 PrivilegesRequired=lowest
@@ -33,10 +34,12 @@ AppMutex=Local\TrimRAM_SingleInstance_Mutex
 CloseApplications=yes
 Compression=lzma2
 SolidCompression=yes
-WizardStyle=modern
+WizardStyle=modern dynamic
 WizardSizePercent=105,105
 WizardImageFile=assets\installer\wizard_large.bmp,assets\installer\wizard_large_200.bmp
 WizardSmallImageFile=assets\installer\wizard_small.bmp,assets\installer\wizard_small_200.bmp
+WizardImageFileDynamicDark=assets\installer\wizard_large.bmp,assets\installer\wizard_large_200.bmp
+WizardSmallImageFileDynamicDark=assets\installer\wizard_small.bmp,assets\installer\wizard_small_200.bmp
 WizardImageStretch=yes
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -96,6 +99,47 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
 
 [Code]
+var
+  GitHubButton: TNewButton;
+  ReportBugButton: TNewButton;
+
+procedure GitHubButtonClick(Sender: TObject);
+var
+  ErrorCode: Integer;
+begin
+  ShellExec('open', 'https://github.com/kangwara/TrimRAM', '', '', SW_SHOWNORMAL, ewNoWait, ErrorCode);
+end;
+
+procedure ReportBugButtonClick(Sender: TObject);
+var
+  ErrorCode: Integer;
+begin
+  ShellExec('open', 'https://github.com/kangwara/TrimRAM/issues', '', '', SW_SHOWNORMAL, ewNoWait, ErrorCode);
+end;
+
+procedure InitializeWizard;
+begin
+  GitHubButton := TNewButton.Create(WizardForm);
+  GitHubButton.Parent := WizardForm;
+  GitHubButton.Caption := 'GitHub';
+  GitHubButton.Left := ScaleX(16);
+  GitHubButton.Top := WizardForm.CancelButton.Top;
+  GitHubButton.Width := ScaleX(74);
+  GitHubButton.Height := WizardForm.CancelButton.Height;
+  GitHubButton.Anchors := [akLeft, akBottom];
+  GitHubButton.OnClick := @GitHubButtonClick;
+
+  ReportBugButton := TNewButton.Create(WizardForm);
+  ReportBugButton.Parent := WizardForm;
+  ReportBugButton.Caption := 'Report Bug';
+  ReportBugButton.Left := GitHubButton.Left + GitHubButton.Width + ScaleX(8);
+  ReportBugButton.Top := WizardForm.CancelButton.Top;
+  ReportBugButton.Width := ScaleX(88);
+  ReportBugButton.Height := WizardForm.CancelButton.Height;
+  ReportBugButton.Anchors := [akLeft, akBottom];
+  ReportBugButton.OnClick := @ReportBugButtonClick;
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   ConfigPath: string;
