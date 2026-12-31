@@ -12,8 +12,8 @@ fn main() {
         res.set("LegalCopyright", "Copyright \u{00A9} 2026 Tuanwara");
         res.set("OriginalFilename", "TrimRAM.exe");
         res.set("InternalName", "TrimRAM");
-        res.set("FileVersion", "1.0.0.0");
-        res.set("ProductVersion", "1.0.0");
+        res.set("FileVersion", "1.1.0.0");
+        res.set("ProductVersion", "1.1.0");
         if let Err(err) = res.compile() {
             panic!("Failed to embed Windows version/icon resource: {err}");
         }

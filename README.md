@@ -50,7 +50,7 @@ Modern browsers chew through gigabytes of idle working-set memory. **TrimRAM** s
 
 Grab the latest release from [**Releases**](https://github.com/kangwara/TrimRAM/releases/latest):
 
-- **Installer (`TrimRAM_v1.0.0_Setup.exe`)** — standard Windows setup in 10 languages with optional Desktop shortcut, *Start minimized with Windows* toggle, and automatic initial language sync.
+- **Installer (`TrimRAM_v1.1.0_Setup.exe`)** — standard Windows setup in 10 languages with optional Desktop shortcut, *Start minimized with Windows* toggle, and automatic initial language sync.
 - **Portable (`TrimRAM.exe`)** — drop it anywhere (including a USB drive). Configuration is saved locally in `trimram.json`.
 
 > **SmartScreen note:** TrimRAM is not yet signed with a paid Code Signing certificate, so Windows Defender SmartScreen may show *"Unknown publisher"* on first run. Click **More info → Run anyway**, or build the executable yourself from source below.

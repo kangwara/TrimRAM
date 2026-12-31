@@ -1,7 +1,7 @@
 ; TrimRAM Inno Setup Script
 
 #define MyAppName "TrimRAM"
-#define MyAppVersion "1.0.0"
+#define MyAppVersion "1.1.0"
 #define MyAppPublisher "kangwara"
 #define MyAppURL "https://github.com/kangwara/TrimRAM"
 #define MyAppExeName "TrimRAM.exe"
