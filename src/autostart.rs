@@ -82,15 +82,15 @@ pub fn is_windows_autostart_enabled() -> bool {
     status == ERROR_SUCCESS && data_len > 2
 }
 
-/// Adds the current `TrimRAM` executable path to `HKCU\...\Run`.
+/// Adds the current `TrimRAM` executable path (with `--minimized`) to `HKCU\...\Run`.
 pub fn enable_windows_autostart() -> Result<(), String> {
     let exe_path = std::env::current_exe()
         .map_err(|e| format!("Gagal mendapatkan path executable: {e}"))?;
-    let quoted_path = format!("\"{}\"", exe_path.display());
+    let launch_cmd = format!("\"{}\" --minimized", exe_path.display());
 
     let key = open_run_key(KEY_SET_VALUE)?;
     let name_wide = to_wide_null(APP_VALUE_NAME);
-    let data_wide = to_wide_null(&quoted_path);
+    let data_wide = to_wide_null(&launch_cmd);
     let data_bytes: &[u8] = unsafe {
         std::slice::from_raw_parts(
             data_wide.as_ptr() as *const u8,
