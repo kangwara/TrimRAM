@@ -19,6 +19,7 @@
     <a href="#features">Features</a> ·
     <a href="#how-it-works">How It Works</a> ·
     <a href="#build-from-source">Build from Source</a> ·
+    <a href="SECURITY.md">Security</a> ·
     <a href="https://github.com/kangwara/TrimRAM/issues">Report Issue</a>
   </p>
 </div>
@@ -50,7 +51,8 @@ Modern browsers chew through gigabytes of idle working-set memory. **TrimRAM** s
 
 Grab the latest release from [**Releases**](https://github.com/kangwara/TrimRAM/releases/latest):
 
-- **Installer (`TrimRAM_v1.1.0_Setup.exe`)** — standard Windows setup in 10 languages with optional Desktop shortcut, *Start minimized with Windows* toggle, and automatic initial language sync.
+- **Installer (`TrimRAM_v1.1.0_Setup.exe`)** — modern Inno Setup 7 wizard with adaptive Light/Dark theme, MIT License agreement page, 10 languages with automatic initial language sync, quick *GitHub* / *Report Bug* buttons, and an optional Desktop shortcut.
+- **Background Startup (`--minimized`)** — enabling *Start TrimRAM automatically with Windows* (either during setup or in-app) launches TrimRAM silently in the system tray without popping up a window on boot.
 - **Portable (`TrimRAM.exe`)** — drop it anywhere (including a USB drive). Configuration is saved locally in `trimram.json`.
 
 > **SmartScreen note:** TrimRAM is not yet signed with a paid Code Signing certificate, so Windows Defender SmartScreen may show *"Unknown publisher"* on first run. Click **More info → Run anyway**, or build the executable yourself from source below.
@@ -86,6 +88,10 @@ ISCC.exe TrimRAM.iss
 ```
 
 The installer will be generated in `dist\`.
+
+## Security
+
+TrimRAM stores all settings locally in `trimram.json` and collects no telemetry. For supported versions, vulnerability reporting, and SmartScreen notes, see [SECURITY.md](SECURITY.md).
 
 ## Contributing & Feedback
 
